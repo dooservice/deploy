@@ -1,0 +1,6 @@
+# Traefik's dynamic configuration, watched for changes: copy to dynamic.yml. Routes come
+# from the containers' labels; this holds what is shared by all of them.
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12

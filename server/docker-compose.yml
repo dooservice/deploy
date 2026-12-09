@@ -1,0 +1,91 @@
+name: dooservice-server
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  nats:
+    container_name: dooservice-nats
+    # Pinned: operator mode needs 2.14, and a floating version is not something to find out
+    # about on a restart.
+    image: nats:2.14
+    logging: *logging
+    command: ["-c", "/data/nats/nats.conf"]
+    volumes:
+      - ./data/nats:/data/nats
+    restart: unless-stopped
+    networks:
+      - edge
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dooservice-edge"
+
+      # NATS over WebSocket for the panel: wss://${NATS_WS_HOST}
+      - "traefik.http.routers.nats-ws.rule=Host(`${NATS_WS_HOST:?set NATS_WS_HOST in server/.env}`)"
+      - "traefik.http.routers.nats-ws.entrypoints=websecure"
+      - "traefik.http.routers.nats-ws.tls.certresolver=letsencrypt"
+      - "traefik.http.services.nats-ws.loadbalancer.server.port=9222"
+
+      # NATS over TLS for agents: tls://${NATS_HOST}:4443. Agents dial it TLS-first; Traefik
+      # ends TLS with a Let's Encrypt certificate for the name and hands plain NATS to 4222
+      # inside dooservice-edge.
+      - "traefik.tcp.routers.nats-tls.rule=HostSNI(`${NATS_HOST:?set NATS_HOST in server/.env}`)"
+      - "traefik.tcp.routers.nats-tls.entrypoints=nats-tls"
+      - "traefik.tcp.routers.nats-tls.tls=true"
+      - "traefik.tcp.routers.nats-tls.tls.certresolver=letsencrypt"
+      - "traefik.tcp.routers.nats-tls.tls.domains[0].main=${NATS_HOST}"
+      - "traefik.tcp.routers.nats-tls.service=nats-tls"
+      - "traefik.tcp.services.nats-tls.loadbalancer.server.port=4222"
+
+  orchestrator:
+    container_name: dooservice-orchestrator
+    # It may run beside Odoo on a machine with no swap: past this it is restarted rather than
+    # taking memory from it. It uses about 140 MB.
+    mem_limit: 512m
+    # The owner of ./data on this host: the image runs as a user, never as root.
+    user: "${ORCH_USER:-1001:1001}"
+    # Pinned: a deploy you cannot name is a deploy you cannot roll back.
+    image: ${ORCH_IMAGE:-ghcr.io/dooservice/orchestrator}:${ORCH_VERSION:?set ORCH_VERSION in server/.env}
+    logging: *logging
+    # ./data holds NATS's root of trust too (operator and account seeds, nsc store): the
+    # orchestrator sees only its own credentials, and nothing else under nats/.
+    volumes:
+      - ./data:/data
+      - ./data/nats/orchestrator.creds:/data/nats/orchestrator.creds:ro
+    tmpfs:
+      - /data/nats:size=1m
+    environment:
+      DOOSERVICE_CONFIG: /data/config.toml
+    depends_on:
+      - nats
+    restart: unless-stopped
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-s", "--max-time", "3", "http://localhost:3000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dooservice-edge"
+      - "traefik.http.routers.orchestrator.rule=Host(`${API_HOST:?set API_HOST in server/.env}`) || Host(`${MCP_HOST:?set MCP_HOST in server/.env}`)"
+      - "traefik.http.routers.orchestrator.entrypoints=websecure"
+      - "traefik.http.routers.orchestrator.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.orchestrator.tls.domains[0].main=${API_HOST}"
+      - "traefik.http.routers.orchestrator.tls.domains[0].sans=${MCP_HOST}"
+      - "traefik.http.services.orchestrator.loadbalancer.server.port=3000"
+      # Who may reach the API. Behind a proxy such as Cloudflare, only its ranges: the
+      # orchestrator reads the caller's address from the header it sets
+      # ([network] client_address_header), and anybody else could write that header.
+      - "traefik.http.middlewares.edge-only.ipallowlist.sourcerange=${EDGE_SOURCE_RANGE:-0.0.0.0/0,::/0}"
+      - "traefik.http.routers.orchestrator.middlewares=edge-only"
+
+networks:
+  edge:
+    external: true
+    name: dooservice-edge

@@ -1,0 +1,42 @@
+# NATS for Dooservice, in operator mode.
+#
+# NOT FILLED IN BY HAND. scripts/bootstrap-nats-trust.sh writes it as `nats.conf.operator`,
+# and that file is copied to data/nats/nats.conf. This shows its shape, so you know what to
+# look at when something fails.
+#
+# There is no shared password: every client connects with a signed identity, and an agent
+# is allowed only its own subjects, never another server's work.
+
+# Identity. The operator and account JWTs are public documents: they carry identity and
+# limits, never a private key. The three values come from the bootstrap.
+#
+# Enrolling an agent does NOT touch this file. The orchestrator signs a user JWT with the
+# DOOSERVICE account's signing key, and the server checks that signature against the
+# account preloaded here. Edit it only to change the accounts: a new one, other limits, a
+# revocation.
+
+operator: eyJ0eXAiOiJKV1Q...        # keys/out/operator-block.conf
+
+system_account: A...                # the SYS account
+
+resolver: MEMORY
+
+resolver_preload: {
+  A...: eyJ0eXAiOiJKV1Q...          # the SYS account
+  A...: eyJ0eXAiOiJKV1Q...          # the DOOSERVICE account
+}
+
+# What is tuned by hand. The server's ceiling: what really enables JetStream is the grant
+# inside the DOOSERVICE account's JWT; this block only bounds it and says where it lives.
+jetstream {
+  store_dir:        /data/nats/jetstream
+  max_memory_store: 256MB
+  max_file_store:   2GB
+}
+
+websocket {
+  port:   9222
+  no_tls: true   # TLS ends at the reverse proxy
+}
+
+http: 127.0.0.1:8222

@@ -1,0 +1,13 @@
+# Secrets and everything the server keeps at run time: never committed.
+server/.env
+server/data/
+server/backups/
+server/keys/
+
+# Traefik's live configuration and its certificates; start from the .example files.
+traefik/config/traefik.yml
+traefik/config/dynamic.yml
+traefik/config/certs/
+
+.claude/
+*.code-workspace

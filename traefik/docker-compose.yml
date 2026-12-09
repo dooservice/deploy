@@ -1,0 +1,50 @@
+# Traefik reads the Docker API through a proxy that answers only what its provider needs
+# (containers and networks, read only), so a flaw in Traefik is not root on the host.
+# `dooservice-edge` is the platform's own network: only Traefik, the orchestrator and NATS
+# are on it. Other projects on this host stay on `dooservice-proxy-network` with Traefik.
+services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.2
+    container_name: dooservice-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket-proxy
+
+  traefik:
+    image: traefik:v3.7.1
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    container_name: dooservice-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "4443:4443"
+    depends_on:
+      - socket-proxy
+    volumes:
+      - ./config/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./config/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./config/certs:/letsencrypt
+    networks:
+      - dooservice-proxy-network
+      - dooservice-edge
+      - socket-proxy
+
+networks:
+  dooservice-proxy-network:
+    name: dooservice-proxy-network
+  dooservice-edge:
+    name: dooservice-edge
+  socket-proxy:
+    name: dooservice-socket-proxy
+    internal: true

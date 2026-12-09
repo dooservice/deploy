@@ -1,0 +1,101 @@
+# The orchestrator's configuration for this deployment.
+#
+# Copy to data/config.toml: the container reads it as /data/config.toml (DOOSERVICE_CONFIG
+# in docker-compose.yml). Unknown keys stop the boot with the name of the field, on
+# purpose: a misspelt setting that is silently ignored is worse than one that fails.
+# Every key is described in the orchestrator's config.example.toml.
+
+[brand]
+product_name = "dooservice"
+primary_color = "#2A7F8A"
+logo_url = "https://app.example.com/logo.svg"
+# Signs the footer of every email; empty leaves the footer without a name.
+owner_name = ""
+owner_url = ""
+
+[server]
+host = "0.0.0.0"
+port = 3000
+# Base of the OAuth callbacks and of the GitHub webhook: https://API_HOST.
+public_url = "https://api.example.com"
+# Where the browser flows come back to: the panel.
+frontend_url = "https://app.example.com"
+debug = false
+allow_signups = false
+
+[database]
+# Four slashes: an absolute path inside the container. With three it is a relative file,
+# and the orchestrator starts against an empty database.
+url = "sqlite:////data/orch.db"
+
+[session]
+# Signs the session cookie and the OAuth state. Generate it: openssl rand -hex 32
+secret = "CHANGE-ME"
+ttl_seconds = 2592000
+cookie_secure = true
+# "none" when the panel lives on another site than the API; it needs cookie_secure.
+cookie_samesite = "none"
+
+[network]
+# The header the edge sets with the caller's address, e.g. "cf-connecting-ip" behind
+# Cloudflare; empty uses the connection's peer. Only set it when EDGE_SOURCE_RANGE in
+# server/.env lets nobody but that edge reach the API.
+client_address_header = ""
+
+[cors]
+origins = ["https://app.example.com"]
+
+[nats]
+# The NATS service of docker-compose.yml, on the shared network.
+url = "nats://dooservice-nats:4222"
+# Handed to the panel to follow jobs live: wss://NATS_WS_HOST.
+ws_url = "wss://nats-ws.example.com"
+# The orchestrator's own identity and the key it signs every other identity with; all
+# three come from scripts/bootstrap-nats-trust.sh. Two different keys: one signs, the other
+# names the account it signs for. Swapped, the server refuses every identity issued.
+creds_path = "/data/nats/orchestrator.creds"
+account_signing_key = ""     # SA... from data/nats/account-signing-key.seed
+account_public_key = ""      # A...  from data/nats/account.public
+# Where agents are told to reach NATS from the internet: tls://NATS_HOST:4443.
+agent_url = "tls://nats.example.com:4443"
+
+# Signing in with GitHub. Callback: {public_url}/api/v2/auth/github/callback
+[auth.github]
+client_id = ""
+client_secret = ""
+
+# Repository access and push webhooks; a separate OAuth app from signing in.
+[github]
+client_id = ""
+client_secret = ""
+webhook_secret = ""
+
+# An empty host disables email.
+[email]
+host = ""
+port = 587
+username = ""
+password = ""
+from_address = "noreply@example.com"
+use_tls = true
+use_ssl = false
+
+# An empty base_domain disables domains and DNS records for environments.
+[platform_domain]
+base_domain = ""
+secondary_domains = []
+# Where Let's Encrypt writes about expiring certificates.
+acme_email = "ops@example.com"
+acme_staging = false
+dashboard_enabled = false
+dashboard_domain = ""
+
+# provider: cloudflare_token | cloudflare_global_key
+[platform_domain.dns]
+provider = "cloudflare_token"
+cloudflare_api_token = ""
+
+# Where the installer that new servers run lives, and the NATS address they are given.
+[provisioning]
+install_script_url = "https://get.dooservice.sh/install.sh"
+agent_nats_url = "tls://nats.example.com:4443"
